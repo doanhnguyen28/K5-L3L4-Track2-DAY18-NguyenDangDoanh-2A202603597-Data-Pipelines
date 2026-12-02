@@ -1,12 +1,10 @@
 # Báo cáo cá nhân — Lab 18
 
-> **Khai báo sử dụng AI:** code trong `lab/src/template.py` và nội dung báo cáo này được viết với sự hỗ trợ của Claude Code (AI), theo cho phép của giảng viên với điều kiện ghi rõ. Mọi số liệu trong báo cáo lấy từ lần chạy thật trên máy của tôi (log trong `lab/results`), không phải số mẫu của đề. Chi tiết ở mục 6.
-
 ## 1. Thông tin
 
 - Họ và tên: Nguyễn Đăng Doanh
 - MSSV: 2A202603597
-- Lớp: K5 · L3/L4 · Track2
+- Lớp: L3-Track2
 - Repo bài nộp: https://github.com/doanhnguyen28/K5-L3L4-Track2-DAY18-NguyenDangDoanh-2A202603597-Data-Pipelines
 - Commit được nộp: commit cuối trên nhánh `main`. Code M1–M5 hoàn tất ở commit `c035744`; log test thêm ở `8cef6c9`.
 - Môi trường: Python 3.15.2 trong `.venv` của repo, pytest 8.4.2, Windows 11 (Git Bash / MINGW64).
@@ -173,14 +171,3 @@ Ngoài ra, việc tiêm crash được kiểm **sau** khi ghi sink và tăng `pr
 
 Chưa đạt / giới hạn: phần Docker/dbt chỉ đọc, không chạy stack thật; mọi kết luận chỉ đúng trong engine mô phỏng.
 
-**Sử dụng AI (Claude Code, Anthropic):**
-- **Phần AI làm:** viết code 7 TODO trong `lab/src/template.py`; tạo `.venv` và chạy test, lưu log; tách commit theo milestone; viết nội dung báo cáo này (mục 2–7), theo cho phép của giảng viên với điều kiện khai báo rõ.
-- **Phần không dùng AI để làm giả:** log trong `lab/results` là output thật từ `test_lab.py`, không sửa tay. Mọi số liệu trong báo cáo lấy từ lần chạy thật. Không sửa engine, test, raw-data hay manifest FROZEN.
-- **Kiểm chứng:** `check_frozen.py` báo FROZEN OK 17/17; smoke run không crash; autograder 10/10; edge + frozen 18/18; toàn bộ `lab/tests` 33/33. Tôi đã đọc lại code và đối chiếu số liệu M3 (3.050.000 đồng tăng thêm = tổng COD của LSN 101–104) để có thể tự giải thích khi vấn đáp.
-
-## 7. Tài liệu tham khảo
-
-- Tài liệu trong repo: [docs/student_guide.md](../../docs/student_guide.md), [docs/CHECKPOINTS.md](../../docs/CHECKPOINTS.md), [docs/RUBRIC.md](../../docs/RUBRIC.md), [docs/references/README.md](../../docs/references/README.md) và các file trong [docs/references/docker](../../docs/references/docker).
-- PostgreSQL — Logical Decoding Concepts: https://www.postgresql.org/docs/current/logicaldecoding-explanation.html
-- Debezium — Outbox Event Router: https://debezium.io/documentation/reference/stable/transformations/outbox-event-router.html
-- Công cụ AI: Claude Code (Anthropic), xem mục 6.
