@@ -174,9 +174,50 @@ def consume_batch_with_sink(
            for every touched partition.
         6. Return number of processed messages.
     """
-    # TODO 4: Replace placeholder with at-least-once consumer loop.
-    _ = (broker, topic, group_id, sink, crash_after_n)
-    return 0
+    messages = broker.poll_ordered_by_lsn(topic, group_id)
+    processed = 0
+    max_offset_by_partition: Dict[int, int] = {}
+
+    for msg in messages:
+        prev = max_offset_by_partition.get(msg.partition, -1)
+        max_offset_by_partition[msg.partition] = max(prev, msg.offset)
+
+        if msg.value is None:
+            # Tombstone: only meaningful for Kafka log compaction, nothing to write.
+            processed += 1
+        else:
+            op = msg.value["op"]
+            lsn = int(msg.value["lsn"])
+            after = msg.value.get("after") or {}
+            if sink.mode == "merge":
+                if op in ("c", "u", "r"):
+                    sink.upsert_shipment(
+                        after["shipment_id"], after["depot_id"],
+                        int(after["cod_amount_vnd"]), after["status"], lsn,
+                    )
+                elif op == "d":
+                    before = msg.value.get("before") or {}
+                    shipment_id = before.get("shipment_id", msg.key)
+                    sink.delete_shipment(shipment_id, lsn)
+            else:  # append
+                if op in ("c", "u", "r"):
+                    sink.append_shipment(
+                        after["shipment_id"], after["depot_id"],
+                        int(after["cod_amount_vnd"]), after["status"], lsn,
+                    )
+                # op == 'd': an append-only sink cannot remove earlier rows.
+            processed += 1
+
+        if crash_after_n is not None and processed == crash_after_n:
+            # Sink already written, offsets NOT committed -> replay re-delivers these messages.
+            raise SimulatedCrashError(
+                f"Consumer crashed after {processed} messages (offsets not committed)"
+            )
+
+    # At-least-once: commit only after every message in the batch reached the sink.
+    for partition, highest_offset in max_offset_by_partition.items():
+        broker.commit_offset(topic, group_id, partition, highest_offset + 1)
+    return processed
 
 
 def run_crash_and_replay_proof(
@@ -207,24 +248,69 @@ def run_crash_and_replay_proof(
         - append_baseline_sha256: str
         - replay_extra_rows: int (append_count - append_baseline_count)
     """
-    # TODO 5: Implement Golden Run vs. Merge Crash-Replay vs. Append Crash-Replay.
-    _ = (events_path, crash_after_n)
+    path = Path(events_path) if events_path is not None else RAW_DATA_DIR / "logix_cod_events.jsonl"
+    topic = "logix.public.cod_shipments"
+    events = [
+        json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()
+    ]
+
+    def fresh_broker() -> LocalKafkaBroker:
+        broker = LocalKafkaBroker()
+        broker.create_topic(topic, num_partitions=6)
+        for evt in events:
+            broker.produce(topic, key=str(evt["key"]), value=evt["value"])
+        return broker
+
+    def run(mode: str, crash: Optional[int]) -> CodSinkTable:
+        broker = fresh_broker()
+        sink = CodSinkTable(mode=mode)
+        group_id = f"logix-{mode}-sink"
+        if crash is None:
+            consume_batch_with_sink(broker, topic, group_id, sink, crash_after_n=None)
+        else:
+            try:
+                consume_batch_with_sink(broker, topic, group_id, sink, crash_after_n=crash)
+            except SimulatedCrashError:
+                # Restarted consumer resumes from the last committed (= original) offsets.
+                consume_batch_with_sink(broker, topic, group_id, sink, crash_after_n=None)
+        return sink
+
+    golden = run("merge", None)               # 1. golden run
+    merge = run("merge", crash_after_n)       # 2. merge crash + replay
+    append_baseline = run("append", None)     # 3. append control, no crash
+    append = run("append", crash_after_n)     # 4. append crash + replay
+
+    golden_sha = golden.sha256_checksum()
+    merge_sha = merge.sha256_checksum()
+    append_sha = append.sha256_checksum()
+
+    merge_matches = (
+        merge.row_count() == golden.row_count()
+        and merge.total_cod_vnd() == golden.total_cod_vnd()
+        and merge_sha == golden_sha
+    )
+    append_corrupted = (
+        append.row_count() != golden.row_count()
+        or append.total_cod_vnd() != golden.total_cod_vnd()
+        or append_sha != golden_sha
+    )
+
     return {
-        "golden_count": 0,
-        "golden_total_cod_vnd": 0,
-        "golden_sha256": "",
-        "merge_count": 0,
-        "merge_total_cod_vnd": 0,
-        "merge_sha256": "",
-        "merge_matches_golden": False,
-        "append_count": 0,
-        "append_total_cod_vnd": 0,
-        "append_sha256": "",
-        "append_corrupted": False,
-        "append_baseline_count": 0,
-        "append_baseline_total_cod_vnd": 0,
-        "append_baseline_sha256": "",
-        "replay_extra_rows": 0,
+        "golden_count": golden.row_count(),
+        "golden_total_cod_vnd": golden.total_cod_vnd(),
+        "golden_sha256": golden_sha,
+        "merge_count": merge.row_count(),
+        "merge_total_cod_vnd": merge.total_cod_vnd(),
+        "merge_sha256": merge_sha,
+        "merge_matches_golden": merge_matches,
+        "append_count": append.row_count(),
+        "append_total_cod_vnd": append.total_cod_vnd(),
+        "append_sha256": append_sha,
+        "append_corrupted": append_corrupted,
+        "append_baseline_count": append_baseline.row_count(),
+        "append_baseline_total_cod_vnd": append_baseline.total_cod_vnd(),
+        "append_baseline_sha256": append_baseline.sha256_checksum(),
+        "replay_extra_rows": append.row_count() - append_baseline.row_count(),
     }
 
 
